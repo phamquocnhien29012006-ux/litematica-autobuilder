@@ -3,9 +3,9 @@ package com.example.litematicaauto;
 import fi.dy.masa.litematica.data.DataManager;
 import fi.dy.masa.litematica.schematic.placement.SchematicPlacement;
 import fi.dy.masa.litematica.schematic.placement.SubRegionPlacement.RequiredEnabled;
+import fi.dy.masa.litematica.selection.Box;
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import fi.dy.masa.litematica.world.WorldSchematic;
-import fi.dy.masa.malilib.util.IntBoundingBox;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
@@ -68,8 +68,19 @@ public class AutoMineHandler {
     private static boolean isInsideAnyPlacement(BlockPos pos) {
         for (SchematicPlacement placement : DataManager.getSchematicPlacementManager().getAllSchematicsPlacements()) {
             if (!placement.isEnabled()) continue;
-            for (IntBoundingBox box : placement.getSubRegionBoxes(RequiredEnabled.PLACEMENT_ENABLED).values()) {
-                if (box.containsPos(pos)) {
+            for (Box box : placement.getSubRegionBoxes(RequiredEnabled.PLACEMENT_ENABLED).values()) {
+                BlockPos p1 = box.getPos1();
+                BlockPos p2 = box.getPos2();
+                if (p1 == null || p2 == null) continue;
+                int minX = Math.min(p1.getX(), p2.getX());
+                int maxX = Math.max(p1.getX(), p2.getX());
+                int minY = Math.min(p1.getY(), p2.getY());
+                int maxY = Math.max(p1.getY(), p2.getY());
+                int minZ = Math.min(p1.getZ(), p2.getZ());
+                int maxZ = Math.max(p1.getZ(), p2.getZ());
+                if (pos.getX() >= minX && pos.getX() <= maxX
+                        && pos.getY() >= minY && pos.getY() <= maxY
+                        && pos.getZ() >= minZ && pos.getZ() <= maxZ) {
                     return true;
                 }
             }
