@@ -2,9 +2,7 @@ name: Build Mod
 
 on:
   push:
-    branches: [ "main", "master" ]
-  workflow_dispatch:
-
+    branches: [ "1.21.11" ]
 jobs:
   build:
     runs-on: ubuntu-latest
