@@ -10,9 +10,6 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 
-/**
- * Tự động đào các block trong vùng schematic Litematica bị sai loại hoặc nằm trong vùng cần dọn trống (Air).
- */
 public class AutoMineHandler {
     private static BlockPos currentTarget = null;
 
@@ -44,7 +41,6 @@ public class AutoMineHandler {
                 if (realState.isAir() || realState.getHardness(client.world, pos) < 0) continue;
 
                 BlockState schematicState = schematicWorld.getBlockState(pos);
-                // Đào nếu schematic yêu cầu Air (dọn khu) hoặc block hiện tại khác loại với schematic
                 if (schematicState.isAir() || realState.getBlock() != schematicState.getBlock()) {
                     currentTarget = pos.toImmutable();
                     break;
@@ -61,7 +57,7 @@ public class AutoMineHandler {
     }
 
     private static void selectBestTool(ClientPlayerEntity player, BlockState state) {
-        int bestSlot = player.getInventory().selectedSlot;
+        int bestSlot = player.getInventory().getSelectedSlot();
         float bestSpeed = 1.0F;
         for (int i = 0; i < 9; i++) {
             ItemStack stack = player.getInventory().getStack(i);
@@ -71,6 +67,6 @@ public class AutoMineHandler {
                 bestSlot = i;
             }
         }
-        player.getInventory().selectedSlot = bestSlot;
+        player.getInventory().setSelectedSlot(bestSlot);
     }
 }
