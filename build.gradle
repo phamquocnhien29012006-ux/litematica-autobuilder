@@ -26,8 +26,7 @@ dependencies {
     // Litematica 1.21.4-0.21.7 (tải qua CurseMaven)
     modCompileOnly "curse.maven:litematica-308892:8382335"
     // MaLiLib 1.21.4-0.23.5 (tải qua Modrinth Maven)
-    modCompileOnly "maven.modrinth:malilib:0.23.5+1.21.4"
-}
+    modCompileOnly "curse.maven:malilib-303119:8401103"
 
 processResources {
     inputs.property "version", project.version
