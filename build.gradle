@@ -1,5 +1,5 @@
 plugins {
-   id 'fabric-loom' version '1.9-SNAPSHOT'
+    id 'fabric-loom' version '1.9-SNAPSHOT'
     id 'maven-publish'
 }
 
@@ -12,8 +12,9 @@ base {
 
 repositories {
     mavenCentral()
-    maven { url = "https://masa.dy.fi/maven" }
     maven { url = "https://maven.fabricmc.net/" }
+    maven { url = "https://api.modrinth.com/maven" }
+    maven { url = "https://cursemaven.com" }
 }
 
 dependencies {
@@ -22,9 +23,10 @@ dependencies {
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
-    // Litematica & MaLiLib (chỉnh version khớp với bản Minecraft bạn đang dùng)
-    modCompileOnly "fi.dy.masa.malilib:malilib-fabric-${project.minecraft_version}:${project.malilib_version}"
-    modCompileOnly "fi.dy.masa.litematica:litematica-fabric-${project.minecraft_version}:${project.litematica_version}"
+    // Litematica 1.21.4-0.21.7 (tải qua CurseMaven)
+    modCompileOnly "curse.maven:litematica-308892:8382335"
+    // MaLiLib 1.21.4-0.23.5 (tải qua Modrinth Maven)
+    modCompileOnly "maven.modrinth:malilib:0.23.5+1.21.4"
 }
 
 processResources {
