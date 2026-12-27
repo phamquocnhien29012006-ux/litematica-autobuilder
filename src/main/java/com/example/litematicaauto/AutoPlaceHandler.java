@@ -17,11 +17,6 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 
-/**
- * Tự động tìm block thiếu trong schematic Litematica quanh người chơi,
- * tính toán góc nhìn (yaw/pitch) & hitVec (top/bottom slab, facing, axis)
- * để server vanilla đặt ra đúng hướng của BlockState.
- */
 public class AutoPlaceHandler {
 
     public static void tick(MinecraftClient client, int reach) {
@@ -51,24 +46,19 @@ public class AutoPlaceHandler {
             BlockPos neighbor = pos.offset(placeSide);
             Direction hitFace = placeSide.getOpposite();
 
-            // Tính toán hitVec chuẩn cho Slab (nửa trên/nửa dưới) và Stairs
             Vec3d hitVec = computeHitVec(neighbor, hitFace, target);
-
-            // Tính toán góc xoay người chơi (yaw/pitch) để đặt đúng hướng Facing / Axis
             float[] rot = computeRequiredRotation(player, target, hitVec);
 
-            // Gửi gói xoay trước khi đặt block
             player.networkHandler.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
                     rot[0], rot[1], player.isOnGround(), player.horizontalCollision
             ));
 
-            // Chọn đúng slot hotbar
-            player.getInventory().selectedSlot = slot;
+            player.getInventory().setSelectedSlot(slot);
 
             BlockHitResult hitResult = new BlockHitResult(hitVec, hitFace, neighbor, false);
             client.interactionManager.interactBlock(player, Hand.MAIN_HAND, hitResult);
             player.swingHand(Hand.MAIN_HAND);
-            return; // Đặt 1 block mỗi chu kỳ delay
+            return;
         }
     }
 
@@ -108,7 +98,6 @@ public class AutoPlaceHandler {
     }
 
     private static float[] computeRequiredRotation(ClientPlayerEntity player, BlockState target, Vec3d hitVec) {
-        // Mặc định nhìn về hitVec
         Vec3d eyes = player.getEyePos();
         double dx = hitVec.x - eyes.x;
         double dy = hitVec.y - eyes.y;
@@ -118,10 +107,8 @@ public class AutoPlaceHandler {
         float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
         float pitch = (float) -Math.toDegrees(Math.atan2(dy, distXZ));
 
-        // Nếu block có thuộc tính hướng ngang (Stairs, Furnace, Chest, Repeater, Observer...)
         if (target.contains(Properties.HORIZONTAL_FACING)) {
             Direction facing = target.get(Properties.HORIZONTAL_FACING);
-            // Một số block (như lò, rương, observer) quay ngược mặt về phía người chơi
             yaw = facing.getOpposite().getPositiveHorizontalDegrees();
         } else if (target.contains(Properties.FACING)) {
             Direction facing = target.get(Properties.FACING);
