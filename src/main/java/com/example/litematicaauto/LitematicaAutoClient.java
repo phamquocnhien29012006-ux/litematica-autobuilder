@@ -26,14 +26,14 @@ public class LitematicaAutoClient implements ClientModInitializer {
                 "key.litematica_auto.toggle_place",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_P,
-                "category.litematica_auto"
+                KeyBinding.Category.MISC
         ));
 
         toggleMineKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.litematica_auto.toggle_mine",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_M,
-                "category.litematica_auto"
+                KeyBinding.Category.MISC
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(this::onTick);
