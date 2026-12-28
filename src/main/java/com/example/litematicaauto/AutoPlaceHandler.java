@@ -18,13 +18,12 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 
 public class AutoPlaceHandler {
-    private static final int RANGE = 5;
     private static final int PLACE_DELAY_TICKS = 0;   // 0 = đặt liên tục mỗi tick
     private static final int MAX_BLOCKS_PER_TICK = 4; // Tăng lên 6-8 nếu chơi Singleplayer
 
     private static int tickCooldown = 0;
 
-    public static void tick(MinecraftClient client) {
+    public static void tick(MinecraftClient client, int reach) {
         if (!LitematicaAutoClient.autoPlaceEnabled) return;
         if (client.player == null || client.world == null || client.interactionManager == null) return;
 
@@ -37,11 +36,12 @@ public class AutoPlaceHandler {
         if (schematicWorld == null) return;
 
         BlockPos playerPos = client.player.getBlockPos();
+        double maxDistSq = reach * reach;
         int placedThisTick = 0;
 
-        for (int dx = -RANGE; dx <= RANGE; dx++) {
-            for (int dy = -RANGE; dy <= RANGE; dy++) {
-                for (int dz = -RANGE; dz <= RANGE; dz++) {
+        for (int dx = -reach; dx <= reach; dx++) {
+            for (int dy = -reach; dy <= reach; dy++) {
+                for (int dz = -reach; dz <= reach; dz++) {
                     if (placedThisTick >= MAX_BLOCKS_PER_TICK) {
                         tickCooldown = PLACE_DELAY_TICKS;
                         return;
@@ -54,10 +54,9 @@ public class AutoPlaceHandler {
                         continue;
                     }
 
-                    // Kiểm tra khoảng cách thực tế tới mắt người chơi
                     Vec3d eyePos = client.player.getEyePos();
                     Vec3d center = Vec3d.ofCenter(pos);
-                    if (eyePos.squaredDistanceTo(center) > 25.0) continue;
+                    if (eyePos.squaredDistanceTo(center) > maxDistSq) continue;
 
                     BlockState desiredState = schematicWorld.getBlockState(pos);
                     if (desiredState.isAir()) continue;
@@ -83,7 +82,6 @@ public class AutoPlaceHandler {
                     client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND, hit);
                     client.player.swingHand(Hand.MAIN_HAND);
 
-                    // Khôi phục góc nhìn và slot ban đầu
                     client.player.getInventory().setSelectedSlot(prevSlot);
                     client.player.setYaw(prevYaw);
                     client.player.setPitch(prevPitch);
