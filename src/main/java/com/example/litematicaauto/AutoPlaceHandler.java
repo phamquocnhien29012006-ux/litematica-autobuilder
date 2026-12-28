@@ -65,7 +65,15 @@ public class AutoPlaceHandler {
                     if (!currentState.isAir() && !currentState.isReplaceable()) continue;
 
                     Item neededItem = desiredState.getBlock().asItem();
-                    int slot = findItemInHotbar(client.player.getInventory(), neededItem);
+                    PlayerInventory inv = client.player.getInventory();
+
+                    // Đếm tổng số lượng trong CẢ túi đồ (hotbar + 27 ô túi chính)
+                    // Chỉ dừng khi tổng số còn đúng 1 (hoặc 0)
+                    if (countItemInInventory(inv, neededItem) <= 1) {
+                        continue;
+                    }
+
+                    int slot = findItemInHotbar(inv, neededItem);
                     if (slot == -1) continue;
 
                     Direction face = getPreferredFace(desiredState);
@@ -73,16 +81,16 @@ public class AutoPlaceHandler {
 
                     float prevYaw = client.player.getYaw();
                     float prevPitch = client.player.getPitch();
-                    int prevSlot = client.player.getInventory().getSelectedSlot();
+                    int prevSlot = inv.getSelectedSlot();
 
                     applyFacingRotation(client, desiredState);
-                    client.player.getInventory().setSelectedSlot(slot);
+                    inv.setSelectedSlot(slot);
 
                     BlockHitResult hit = new BlockHitResult(hitVec, face, pos, false);
                     client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND, hit);
                     client.player.swingHand(Hand.MAIN_HAND);
 
-                    client.player.getInventory().setSelectedSlot(prevSlot);
+                    inv.setSelectedSlot(prevSlot);
                     client.player.setYaw(prevYaw);
                     client.player.setPitch(prevPitch);
 
@@ -94,6 +102,17 @@ public class AutoPlaceHandler {
         if (placedThisTick > 0) {
             tickCooldown = PLACE_DELAY_TICKS;
         }
+    }
+
+    private static int countItemInInventory(PlayerInventory inv, Item item) {
+        int total = 0;
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = inv.getStack(i);
+            if (!stack.isEmpty() && stack.isOf(item)) {
+                total += stack.getCount();
+            }
+        }
+        return total;
     }
 
     private static int findItemInHotbar(PlayerInventory inv, Item item) {
