@@ -1,15 +1,15 @@
 package com.example.litematicaauto;
 
+import fi.dy.masa.litematica.data.DataManager;
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import fi.dy.masa.litematica.world.WorldSchematic;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.SlabBlock;
 import net.minecraft.block.enums.SlabType;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.item.BlockItem;
+import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
@@ -18,105 +18,135 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 
 public class AutoPlaceHandler {
+    private static final int RANGE = 5;
+    private static final int PLACE_DELAY_TICKS = 0;   // 0 = đặt liên tục mỗi tick
+    private static final int MAX_BLOCKS_PER_TICK = 4; // Tăng lên 6-8 nếu chơi Singleplayer
 
-    public static void tick(MinecraftClient client, int reach) {
-        WorldSchematic schematicWorld = SchematicWorldHandler.getSchematicWorld();
-        if (schematicWorld == null || client.world == null || client.player == null || client.interactionManager == null) {
+    private static int tickCooldown = 0;
+
+    public static void tick(MinecraftClient client) {
+        if (!LitematicaAutoClient.autoPlaceEnabled) return;
+        if (client.player == null || client.world == null || client.interactionManager == null) return;
+
+        if (tickCooldown > 0) {
+            tickCooldown--;
             return;
         }
 
-        ClientPlayerEntity player = client.player;
-        BlockPos playerPos = player.getBlockPos();
+        WorldSchematic schematicWorld = SchematicWorldHandler.getSchematicWorld();
+        if (schematicWorld == null) return;
 
-        for (BlockPos pos : BlockPos.iterateOutwards(playerPos, reach, reach, reach)) {
-            if (!client.world.isInBuildLimit(pos)) continue;
+        BlockPos playerPos = client.player.getBlockPos();
+        int placedThisTick = 0;
 
-            BlockState current = client.world.getBlockState(pos);
-            if (!current.isAir() && !current.isReplaceable()) continue;
+        for (int dx = -RANGE; dx <= RANGE; dx++) {
+            for (int dy = -RANGE; dy <= RANGE; dy++) {
+                for (int dz = -RANGE; dz <= RANGE; dz++) {
+                    if (placedThisTick >= MAX_BLOCKS_PER_TICK) {
+                        tickCooldown = PLACE_DELAY_TICKS;
+                        return;
+                    }
 
-            BlockState target = schematicWorld.getBlockState(pos);
-            if (target.isAir()) continue;
+                    BlockPos pos = playerPos.add(dx, dy, dz);
 
-            int slot = findMatchingBlockSlot(player, target);
-            if (slot == -1) continue;
+                    // Chỉ đặt những block đang hiển thị trong Layer hiện tại (Single Layer / Layer Range / ...)
+                    if (!DataManager.getRenderLayerRange().isPositionWithinRange(pos)) {
+                        continue;
+                    }
 
-            Direction placeSide = findSupportSide(client, pos);
-            if (placeSide == null) continue;
+                    // Kiểm tra khoảng cách thực tế tới mắt người chơi
+                    Vec3d eyePos = client.player.getEyePos();
+                    Vec3d center = Vec3d.ofCenter(pos);
+                    if (eyePos.squaredDistanceTo(center) > 25.0) continue;
 
-            BlockPos neighbor = pos.offset(placeSide);
-            Direction hitFace = placeSide.getOpposite();
+                    BlockState desiredState = schematicWorld.getBlockState(pos);
+                    if (desiredState.isAir()) continue;
 
-            Vec3d hitVec = computeHitVec(neighbor, hitFace, target);
-            float[] rot = computeRequiredRotation(player, target, hitVec);
+                    BlockState currentState = client.world.getBlockState(pos);
+                    if (!currentState.isAir() && !currentState.isReplaceable()) continue;
 
-            player.networkHandler.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                    rot[0], rot[1], player.isOnGround(), player.horizontalCollision
-            ));
+                    Item neededItem = desiredState.getBlock().asItem();
+                    int slot = findItemInHotbar(client.player.getInventory(), neededItem);
+                    if (slot == -1) continue;
 
-            player.getInventory().setSelectedSlot(slot);
+                    Direction face = getPreferredFace(desiredState);
+                    Vec3d hitVec = computeHitVec(pos, desiredState, face);
 
-            BlockHitResult hitResult = new BlockHitResult(hitVec, hitFace, neighbor, false);
-            client.interactionManager.interactBlock(player, Hand.MAIN_HAND, hitResult);
-            player.swingHand(Hand.MAIN_HAND);
-            return;
+                    float prevYaw = client.player.getYaw();
+                    float prevPitch = client.player.getPitch();
+                    int prevSlot = client.player.getInventory().getSelectedSlot();
+
+                    applyFacingRotation(client, desiredState);
+                    client.player.getInventory().setSelectedSlot(slot);
+
+                    BlockHitResult hit = new BlockHitResult(hitVec, face, pos, false);
+                    client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND, hit);
+                    client.player.swingHand(Hand.MAIN_HAND);
+
+                    // Khôi phục góc nhìn và slot ban đầu
+                    client.player.getInventory().setSelectedSlot(prevSlot);
+                    client.player.setYaw(prevYaw);
+                    client.player.setPitch(prevPitch);
+
+                    placedThisTick++;
+                }
+            }
+        }
+
+        if (placedThisTick > 0) {
+            tickCooldown = PLACE_DELAY_TICKS;
         }
     }
 
-    private static int findMatchingBlockSlot(ClientPlayerEntity player, BlockState target) {
+    private static int findItemInHotbar(PlayerInventory inv, Item item) {
         for (int i = 0; i < 9; i++) {
-            ItemStack stack = player.getInventory().getStack(i);
-            if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem blockItem)) continue;
-            if (blockItem.getBlock() == target.getBlock()) {
+            ItemStack stack = inv.getStack(i);
+            if (!stack.isEmpty() && stack.isOf(item)) {
                 return i;
             }
         }
         return -1;
     }
 
-    private static Direction findSupportSide(MinecraftClient client, BlockPos pos) {
-        for (Direction dir : Direction.values()) {
-            BlockPos neighbor = pos.offset(dir);
-            if (!client.world.getBlockState(neighbor).isAir() && !client.world.getBlockState(neighbor).isReplaceable()) {
-                return dir;
-            }
+    private static Direction getPreferredFace(BlockState state) {
+        if (state.contains(Properties.SLAB_TYPE)) {
+            SlabType type = state.get(Properties.SLAB_TYPE);
+            return type == SlabType.TOP ? Direction.DOWN : Direction.UP;
         }
-        return null;
+        if (state.contains(Properties.FACING)) {
+            return state.get(Properties.FACING);
+        }
+        return Direction.UP;
     }
 
-    private static Vec3d computeHitVec(BlockPos neighbor, Direction hitFace, BlockState target) {
-        double x = neighbor.getX() + 0.5 + hitFace.getOffsetX() * 0.5;
-        double y = neighbor.getY() + 0.5 + hitFace.getOffsetY() * 0.5;
-        double z = neighbor.getZ() + 0.5 + hitFace.getOffsetZ() * 0.5;
+    private static Vec3d computeHitVec(BlockPos pos, BlockState state, Direction face) {
+        double x = pos.getX() + 0.5;
+        double y = pos.getY() + 0.5;
+        double z = pos.getZ() + 0.5;
 
-        if (target.getBlock() instanceof SlabBlock && target.contains(Properties.SLAB_TYPE)) {
-            SlabType type = target.get(Properties.SLAB_TYPE);
-            if (hitFace.getAxis().isHorizontal()) {
-                y = neighbor.getY() + (type == SlabType.TOP ? 0.8 : 0.2);
-            }
+        if (state.getBlock() instanceof SlabBlock && state.contains(Properties.SLAB_TYPE)) {
+            SlabType type = state.get(Properties.SLAB_TYPE);
+            y = type == SlabType.TOP ? pos.getY() + 0.75 : pos.getY() + 0.25;
         }
+
         return new Vec3d(x, y, z);
     }
 
-    private static float[] computeRequiredRotation(ClientPlayerEntity player, BlockState target, Vec3d hitVec) {
-        Vec3d eyes = player.getEyePos();
-        double dx = hitVec.x - eyes.x;
-        double dy = hitVec.y - eyes.y;
-        double dz = hitVec.z - eyes.z;
-        double distXZ = Math.sqrt(dx * dx + dz * dz);
+    private static void applyFacingRotation(MinecraftClient client, BlockState state) {
+        if (client.player == null) return;
 
-        float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
-        float pitch = (float) -Math.toDegrees(Math.atan2(dy, distXZ));
-
-        if (target.contains(Properties.HORIZONTAL_FACING)) {
-            Direction facing = target.get(Properties.HORIZONTAL_FACING);
-            yaw = facing.getOpposite().getPositiveHorizontalDegrees();
-        } else if (target.contains(Properties.FACING)) {
-            Direction facing = target.get(Properties.FACING);
-            if (facing == Direction.UP) pitch = 90.0F;
-            else if (facing == Direction.DOWN) pitch = -90.0F;
-            else yaw = facing.getOpposite().getPositiveHorizontalDegrees();
+        if (state.contains(Properties.HORIZONTAL_FACING)) {
+            Direction dir = state.get(Properties.HORIZONTAL_FACING).getOpposite();
+            client.player.setYaw(dir.getPositiveHorizontalDegrees());
+        } else if (state.contains(Properties.FACING)) {
+            Direction dir = state.get(Properties.FACING).getOpposite();
+            if (dir == Direction.UP) {
+                client.player.setPitch(-90.0f);
+            } else if (dir == Direction.DOWN) {
+                client.player.setPitch(90.0f);
+            } else {
+                client.player.setYaw(dir.getPositiveHorizontalDegrees());
+            }
         }
-
-        return new float[]{yaw, pitch};
     }
 }
