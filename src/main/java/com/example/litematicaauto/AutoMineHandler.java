@@ -16,10 +16,9 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 
 public class AutoMineHandler {
-    private static final int RANGE = 5;
     private static BlockPos currentTarget = null;
 
-    public static void tick(MinecraftClient client) {
+    public static void tick(MinecraftClient client, int reach) {
         if (!LitematicaAutoClient.autoMineEnabled) {
             currentTarget = null;
             return;
@@ -43,7 +42,7 @@ public class AutoMineHandler {
         }
 
         if (currentTarget == null) {
-            currentTarget = findWrongBlock(client, schematicWorld);
+            currentTarget = findWrongBlock(client, schematicWorld, reach);
         }
 
         if (currentTarget != null) {
@@ -53,13 +52,14 @@ public class AutoMineHandler {
         }
     }
 
-    private static BlockPos findWrongBlock(MinecraftClient client, WorldSchematic schematicWorld) {
+    private static BlockPos findWrongBlock(MinecraftClient client, WorldSchematic schematicWorld, int reach) {
         BlockPos playerPos = client.player.getBlockPos();
         Vec3d eyePos = client.player.getEyePos();
+        double maxDistSq = reach * reach;
 
-        for (int dx = -RANGE; dx <= RANGE; dx++) {
-            for (int dy = -RANGE; dy <= RANGE; dy++) {
-                for (int dz = -RANGE; dz <= RANGE; dz++) {
+        for (int dx = -reach; dx <= reach; dx++) {
+            for (int dy = -reach; dy <= reach; dy++) {
+                for (int dz = -reach; dz <= reach; dz++) {
                     BlockPos pos = playerPos.add(dx, dy, dz);
 
                     // Chỉ đào block nằm trong bounding box của schematic
@@ -68,7 +68,7 @@ public class AutoMineHandler {
                     // Chỉ đào trong Layer đang hiển thị
                     if (!DataManager.getRenderLayerRange().isPositionWithinRange(pos)) continue;
 
-                    if (eyePos.squaredDistanceTo(Vec3d.ofCenter(pos)) > 25.0) continue;
+                    if (eyePos.squaredDistanceTo(Vec3d.ofCenter(pos)) > maxDistSq) continue;
 
                     BlockState worldState = client.world.getBlockState(pos);
                     if (worldState.isAir() || worldState.getHardness(client.world, pos) < 0) continue;
