@@ -8,61 +8,79 @@ import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import fi.dy.masa.litematica.world.WorldSchematic;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
 
 public class AutoMineHandler {
+    private static final int RANGE = 5;
     private static BlockPos currentTarget = null;
 
-    public static void tick(MinecraftClient client, int reach) {
-        WorldSchematic schematicWorld = SchematicWorldHandler.getSchematicWorld();
-        if (schematicWorld == null || client.world == null || client.player == null || client.interactionManager == null) {
+    public static void tick(MinecraftClient client) {
+        if (!LitematicaAutoClient.autoMineEnabled) {
             currentTarget = null;
             return;
         }
+        if (client.player == null || client.world == null || client.interactionManager == null) return;
 
-        ClientPlayerEntity player = client.player;
+        WorldSchematic schematicWorld = SchematicWorldHandler.getSchematicWorld();
+        if (schematicWorld == null) return;
 
         if (currentTarget != null) {
-            BlockState cur = client.world.getBlockState(currentTarget);
-            BlockState sch = schematicWorld.getBlockState(currentTarget);
             if (!isInsideAnyPlacement(currentTarget)
-                    || cur.isAir()
-                    || cur.getBlock() == sch.getBlock()
-                    || player.getEyePos().distanceTo(currentTarget.toCenterPos()) > reach + 1.0) {
-                client.interactionManager.cancelBlockBreaking();
+                || !DataManager.getRenderLayerRange().isPositionWithinRange(currentTarget)) {
                 currentTarget = null;
-            }
-        }
-
-        if (currentTarget == null) {
-            BlockPos playerPos = player.getBlockPos();
-            for (BlockPos pos : BlockPos.iterateOutwards(playerPos, reach, reach, reach)) {
-                if (!client.world.isInBuildLimit(pos)) continue;
-
-                // CHỈ xét các block nằm bên trong khung schematic đang bật
-                if (!isInsideAnyPlacement(pos)) continue;
-
-                BlockState realState = client.world.getBlockState(pos);
-                if (realState.isAir() || realState.getHardness(client.world, pos) < 0) continue;
-
-                BlockState schematicState = schematicWorld.getBlockState(pos);
-                if (schematicState.isAir() || realState.getBlock() != schematicState.getBlock()) {
-                    currentTarget = pos.toImmutable();
-                    break;
+            } else {
+                BlockState worldState = client.world.getBlockState(currentTarget);
+                BlockState schemState = schematicWorld.getBlockState(currentTarget);
+                if (worldState.isAir() || worldState.equals(schemState)) {
+                    currentTarget = null;
                 }
             }
         }
 
-        if (currentTarget != null) {
-            selectBestTool(player, client.world.getBlockState(currentTarget));
-            Direction side = Direction.UP;
-            client.interactionManager.updateBlockBreakingProgress(currentTarget, side);
-            player.swingHand(Hand.MAIN_HAND);
+        if (currentTarget == null) {
+            currentTarget = findWrongBlock(client, schematicWorld);
         }
+
+        if (currentTarget != null) {
+            selectBestTool(client, client.world.getBlockState(currentTarget));
+            client.interactionManager.updateBlockBreakingProgress(currentTarget, Direction.UP);
+            client.player.swingHand(Hand.MAIN_HAND);
+        }
+    }
+
+    private static BlockPos findWrongBlock(MinecraftClient client, WorldSchematic schematicWorld) {
+        BlockPos playerPos = client.player.getBlockPos();
+        Vec3d eyePos = client.player.getEyePos();
+
+        for (int dx = -RANGE; dx <= RANGE; dx++) {
+            for (int dy = -RANGE; dy <= RANGE; dy++) {
+                for (int dz = -RANGE; dz <= RANGE; dz++) {
+                    BlockPos pos = playerPos.add(dx, dy, dz);
+
+                    // Chỉ đào block nằm trong bounding box của schematic
+                    if (!isInsideAnyPlacement(pos)) continue;
+
+                    // Chỉ đào trong Layer đang hiển thị
+                    if (!DataManager.getRenderLayerRange().isPositionWithinRange(pos)) continue;
+
+                    if (eyePos.squaredDistanceTo(Vec3d.ofCenter(pos)) > 25.0) continue;
+
+                    BlockState worldState = client.world.getBlockState(pos);
+                    if (worldState.isAir() || worldState.getHardness(client.world, pos) < 0) continue;
+
+                    BlockState schemState = schematicWorld.getBlockState(pos);
+                    if (!worldState.equals(schemState)) {
+                        return pos;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private static boolean isInsideAnyPlacement(BlockPos pos) {
@@ -72,15 +90,17 @@ public class AutoMineHandler {
                 BlockPos p1 = box.getPos1();
                 BlockPos p2 = box.getPos2();
                 if (p1 == null || p2 == null) continue;
+
                 int minX = Math.min(p1.getX(), p2.getX());
-                int maxX = Math.max(p1.getX(), p2.getX());
                 int minY = Math.min(p1.getY(), p2.getY());
-                int maxY = Math.max(p1.getY(), p2.getY());
                 int minZ = Math.min(p1.getZ(), p2.getZ());
+                int maxX = Math.max(p1.getX(), p2.getX());
+                int maxY = Math.max(p1.getY(), p2.getY());
                 int maxZ = Math.max(p1.getZ(), p2.getZ());
+
                 if (pos.getX() >= minX && pos.getX() <= maxX
-                        && pos.getY() >= minY && pos.getY() <= maxY
-                        && pos.getZ() >= minZ && pos.getZ() <= maxZ) {
+                    && pos.getY() >= minY && pos.getY() <= maxY
+                    && pos.getZ() >= minZ && pos.getZ() <= maxZ) {
                     return true;
                 }
             }
@@ -88,17 +108,19 @@ public class AutoMineHandler {
         return false;
     }
 
-    private static void selectBestTool(ClientPlayerEntity player, BlockState state) {
-        int bestSlot = player.getInventory().getSelectedSlot();
-        float bestSpeed = 1.0F;
+    private static void selectBestTool(MinecraftClient client, BlockState state) {
+        PlayerInventory inv = client.player.getInventory();
+        int bestSlot = inv.getSelectedSlot();
+        float bestSpeed = 1.0f;
+
         for (int i = 0; i < 9; i++) {
-            ItemStack stack = player.getInventory().getStack(i);
+            ItemStack stack = inv.getStack(i);
             float speed = stack.getMiningSpeedMultiplier(state);
             if (speed > bestSpeed) {
                 bestSpeed = speed;
                 bestSlot = i;
             }
         }
-        player.getInventory().setSelectedSlot(bestSlot);
+        inv.setSelectedSlot(bestSlot);
     }
 }
